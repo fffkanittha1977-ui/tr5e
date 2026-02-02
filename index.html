@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Anomaly Watch: Gold</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=VT323&family=Sarabun:wght@400;700&display=swap');
+
+        body {
+            margin: 0; padding: 0; background-color: #000;
+            overflow: hidden; color: #ccc;
+            font-family: 'VT323', monospace;
+            user-select: none; -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        #game-container {
+            width: 100vw; height: 100vh; position: relative;
+            display: flex; flex-direction: column;
+        }
+
+        /* EFFECTS */
+        .scanlines {
+            position: absolute; top:0; left:0; width:100%; height:100%; pointer-events: none; z-index: 10;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 2px, 3px 100%; opacity: 0.5;
+        }
+        .vignette {
+            position: absolute; top:0; left:0; width:100%; height:100%; pointer-events: none; z-index: 11;
+            background: radial-gradient(circle, transparent 60%, rgba(0,0,0,0.85) 100%);
+        }
+
+        /* MUTE BUTTON */
+        #mute-btn {
+            position: absolute; top: 15px; right: 15px; z-index: 101;
+            font-size: 30px; cursor: pointer; color: #fff; text-shadow: 0 0 5px #0f0;
+            background: rgba(0,0,0,0.5); padding: 5px 12px; border: 1px solid #555;
+            border-radius: 5px; transition: 0.2s;
+        }
+        #mute-btn:active { transform: scale(0.9); background: #333; }
+
+        /* MONITOR */
+        #monitor {
+            flex: 1; position: relative; background: #050505;
+            display: flex; justify-content: center; align-items: center;
+            border-bottom: 2px solid #333; overflow: hidden;
+            min-height: 40vh;
+        }
+        canvas {
+            width: 100%; height: 100%; object-fit: contain;
+            filter: contrast(1.2) brightness(1.1) sepia(0.4) hue-rotate(50deg) grayscale(0.2); 
+        }
+        
+        #cam-info {
+            position: absolute; top: 15px; left: 15px; z-index: 5;
+            display: flex; gap: 15px; background: rgba(0,0,0,0.6); padding: 5px 10px; border-left: 3px solid #0f0;
+        }
+        #cam-info span { font-size: 24px; color: #fff; text-shadow: 0 0 5px #0f0; }
+        .rec-dot { width: 12px; height: 12px; background: red; border-radius: 50%; display: inline-block; animation: blink 1s infinite; margin-top: 8px;}
+        @keyframes blink { 50% { opacity: 0; } }
+
+        #msg-flash {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 36px; color: #fff; text-shadow: 0 0 10px #fff; 
+            pointer-events: none; opacity: 0; z-index: 20; transition: opacity 0.5s;
+            background: rgba(0,0,0,0.8); padding: 10px 20px; border: 2px solid #fff;
+        }
+
+        /* TOUCH NAV ARROWS */
+        .nav-arrow {
+            position: absolute; top: 50%; transform: translateY(-50%);
+            font-size: 60px; color: rgba(255,255,255,0.2); pointer-events: auto;
+            padding: 20px; cursor: pointer; user-select: none; z-index: 20;
+        }
+        .nav-arrow:active { color: #0f0; background: rgba(0,255,0,0.1); }
+        #arrow-left { left: 0; }
+        #arrow-right { right: 0; }
+
+        /* CONTROLS */
+        #controls {
+            height: 260px; background: #111; border-top: 4px solid #444;
+            display: flex; flex-direction: column; gap: 5px; padding: 5px;
+            box-sizing: border-box; z-index: 20; flex-shrink: 0;
+        }
+        
+        @media (max-width: 800px) {
+            #controls { height: 45vh; }
+            .control-grid { display: flex; flex-direction: column; overflow-y: auto; }
+            .cam-list { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+            .anomaly-types { grid-template-columns: 1fr 1fr 1fr !important; }
+        }
+
+        .status-bar {
+            display: flex; justify-content: space-between; align-items: center;
+            background: #080808; padding: 5px 10px; border: 1px solid #333;
+            font-size: 20px; flex-shrink: 0;
+        }
+        #anomaly-count { color: #0f0; }
+        #anomaly-count.danger { color: #f00; animation: blink 0.5s infinite; }
+
+        .control-grid {
+            display: grid; grid-template-columns: 180px 1fr 180px; gap: 5px; flex: 1;
+            min-height: 0;
+        }
+
+        .cam-panel { border: 1px solid #333; background: #000; padding: 2px; display: flex; flex-direction: column; }
+        .cam-list { display: flex; flex-direction: column; gap: 2px; }
+        .cam-btn {
+            background: #1a1a1a; border: none; border-bottom: 1px solid #333;
+            color: #888; padding: 10px; font-family: 'VT323'; font-size: 20px;
+            text-align: left; cursor: pointer; touch-action: manipulation;
+        }
+        .cam-btn.active { background: #003300; color: #0f0; border-left: 5px solid #0f0; }
+
+        .report-panel {
+            display: flex; flex-direction: column; gap: 2px;
+            border: 1px solid #333; padding: 4px; background: #000;
+        }
+        .report-header { text-align: center; color: #f44; font-size: 18px; border-bottom: 1px solid #333; }
+        .anomaly-types { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+        .type-btn {
+            background: #222; border: 1px solid #444; color: #aaa; padding: 12px 5px;
+            cursor: pointer; font-family: 'Sarabun'; font-size: 13px; touch-action: manipulation;
+        }
+        .type-btn:active { background: #fff; color: #000; }
+
+        /* SCREENS */
+        .screen-overlay {
+            position: absolute; top:0; left:0; width:100%; height:100%;
+            z-index: 100; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; text-align: center;
+        }
+
+        /* MENU STYLE: BLACK BG */
+        #menu-screen {
+            background-color: #000; color: #fff;
+            /* Subtle texture */
+            background-image: repeating-linear-gradient(0deg, transparent, transparent 2px, #080808 2px);
+        }
+        .title-box { margin-bottom: 20px; border-bottom: 4px solid #fff; padding-bottom: 10px; }
+        .title-main { 
+            font-size: 80px; margin: 0; line-height: 0.8; letter-spacing: 5px;
+            font-family: 'VT323'; color: #fff; text-shadow: 0 0 10px rgba(255,255,255,0.5);
+        }
+        .title-sub {
+            font-size: 60px; margin: 0; line-height: 1; letter-spacing: 15px;
+            font-family: 'VT323'; color: #b00; text-shadow: 0 0 10px #500;
+        }
+        
+        .how-to {
+            margin-top: 30px; text-align: left; font-family: 'Sarabun'; font-size: 16px; color: #ccc;
+            border: 1px solid #555; padding: 15px; background: #080808; width: 85%; max-width: 500px;
+        }
+        .how-to ul { padding-left: 20px; margin: 5px 0; }
+
+        .btn-start {
+            margin-top: 30px; padding: 15px 60px; 
+            border: 2px solid #fff; background: #000; color: #fff;
+            font-family: 'VT323'; font-size: 32px; font-weight: bold;
+            cursor: pointer; touch-action: manipulation; transition: 0.1s;
+            box-shadow: 0 0 10px rgba(255,255,255,0.2);
+        }
+        .btn-start:active { background: #fff; color: #000; transform: scale(0.95); }
+
+        .screen-end { background: #000; color: #fff; display: none; }
+        .screen-end h1 { font-family:'VT323'; font-size: 80px; margin: 0; }
+
+    </style>
+</head>
+<body>
+
+    <div class="scanlines"></div>
+    <div class="vignette"></div>
+
+    <!-- MUTE BUTTON -->
+    <div id="mute-btn" onclick="AudioSys.toggle()" ontouchstart="AudioSys.toggle()">🔊</div>
+
+    <div id="game-container">
+        <!-- MONITOR -->
+        <div id="monitor">
+            <div id="cam-info">
+                <span class="rec-dot"></span> <span id="curr-cam-name">LIVING ROOM</span> 
+                <span id="time-display" style="margin-left: 20px;">00:00 AM</span>
+            </div>
+            <div id="msg-flash">REPORT SENT</div>
+            <canvas id="gameCanvas"></canvas>
+
+            <div class="nav-arrow" id="arrow-left" onclick="Game.prevCam()" ontouchstart="Game.prevCam()">❮</div>
+            <div class="nav-arrow" id="arrow-right" onclick="Game.nextCam()" ontouchstart="Game.nextCam()">❯</div>
+        </div>
+
+        <!-- CONTROLS -->
+        <div id="controls">
+            <div class="status-bar">
+                <span>SYSTEM: ONLINE</span>
+                <span>ANOMALIES: <span id="anomaly-count">0</span> / 4</span>
+            </div>
+
+            <div class="control-grid">
+                <div class="cam-panel">
+                    <div class="cam-list">
+                        <button class="cam-btn active" onclick="Game.switchCam(0)" ontouchstart="Game.switchCam(0)">[1] LIVING ROOM</button>
+                        <button class="cam-btn" onclick="Game.switchCam(1)" ontouchstart="Game.switchCam(1)">[2] KITCHEN</button>
+                        <button class="cam-btn" onclick="Game.switchCam(2)" ontouchstart="Game.switchCam(2)">[3] BEDROOM</button>
+                        <button class="cam-btn" onclick="Game.switchCam(3)" ontouchstart="Game.switchCam(3)">[4] BATHROOM</button>
+                        <button class="cam-btn" onclick="Game.switchCam(4)" ontouchstart="Game.switchCam(4)">[5] GARAGE</button>
+                        <button class="cam-btn" onclick="Game.switchCam(5)" ontouchstart="Game.switchCam(5)">[6] ATTIC</button>
+                    </div>
+                </div>
+
+                <div class="report-panel">
+                    <div class="report-header">REPORT ANOMALY</div>
+                    <div class="anomaly-types">
+                        <button class="type-btn" onclick="Game.report('Intruder')">Intruder (ผี)</button>
+                        <button class="type-btn" onclick="Game.report('Displacement')">Moved (ของขยับ)</button>
+                        <button class="type-btn" onclick="Game.report('Extra')">Extra (ของเกิน)</button>
+                        <button class="type-btn" onclick="Game.report('Missing')">Missing (ของหาย)</button>
+                        <button class="type-btn" onclick="Game.report('Door')">Door (ประตู)</button>
+                        <button class="type-btn" onclick="Game.report('Camera')">Camera (กล้อง)</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MENU -->
+    <div id="menu-screen" class="screen-overlay">
+        <div class="title-box">
+            <h1 class="title-main">ANOMALY</h1>
+            <h1 class="title-sub">WATCH</h1>
+        </div>
+        
+        <div class="how-to">
+            <b>วิธีเล่น (HOW TO PLAY):</b>
+            <ul>
+                <li>📹 สลับกล้อง 6 จุด หา "ความผิดปกติ"</li>
+                <li>👁️ จับผิด: ของหาย, ของเกิน, ของขยับ, ผี, ประตู</li>
+                <li>⚠️ กด <b>REPORT</b> ให้ตรงประเภทเพื่อแก้ไข</li>
+                <li>💀 ห้ามสะสมเกิน 4 อย่าง | อยู่ให้รอดถึง 6 โมงเช้า</li>
+            </ul>
+        </div>
+        
+        <button class="btn-start" onclick="Game.start()" ontouchstart="Game.start()">START SHIFT</button>
+    </div>
+
+    <!-- GAME OVER -->
+    <div id="game-over-screen" class="screen-overlay screen-end">
+        <h1 style="color:red">KILLED</h1>
+        <p style="font-size:24px; color:#aaa;">ความผิดปกติเยอะเกินไป...</p>
+        <button class="btn-start" onclick="location.reload()" ontouchstart="location.reload()">TRY AGAIN</button>
+    </div>
+
+    <!-- WIN -->
+    <div id="win-screen" class="screen-overlay screen-end win">
+        <h1 style="color:#0f0">SURVIVED</h1>
+        <p style="font-size:24px; color:#aaa;">ภารกิจสำเร็จ (06:00 AM)</p>
+        <button class="btn-start" onclick="location.reload()" ontouchstart="location.reload()">MAIN MENU</button>
+    </div>
+
+    <script>
+        // --- SOUND ENGINE ---
+        const AudioSys = {
+            ctx: null,
+            ambienceNode: null,
+            muted: false,
+            init: function() {
+                try {
+                    if(!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                } catch(e) {}
+            },
+            toggle: function() {
+                this.muted = !this.muted;
+                const btn = document.getElementById('mute-btn');
+                btn.innerText = this.muted ? "🔇" : "🔊";
+                if(this.ctx) {
+                    if(this.muted) this.ctx.suspend(); else this.ctx.resume();
+                }
+            },
+            play: function(type) {
+                if(!this.ctx || this.muted) return;
+                try {
+                    if(this.ctx.state === 'suspended') this.ctx.resume();
+                    const t = this.ctx.currentTime;
+                    const o = this.ctx.createOscillator(); const g = this.ctx.createGain();
+                    o.connect(g); g.connect(this.ctx.destination);
+
+                    if (type === 'static') { 
+                        o.type='sawtooth'; o.frequency.value=50;
+                        g.gain.setValueAtTime(0.05, t); g.gain.linearRampToValueAtTime(0, t+0.15);
+                        o.start(); o.stop(t+0.15);
+                    } else if (type === 'click') {
+                        o.type='square'; o.frequency.setValueAtTime(800, t);
+                        g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.01, t+0.1);
+                        o.start(); o.stop(t+0.1);
+                    } else if (type === 'success') {
+                        o.type='sine'; o.frequency.setValueAtTime(600, t); o.frequency.linearRampToValueAtTime(1200, t+0.1);
+                        g.gain.setValueAtTime(0.1, t); g.gain.linearRampToValueAtTime(0, t+0.5);
+                        o.start(); o.stop(t+0.5);
+                    } else if (type === 'error') {
+                        o.type='sawtooth'; o.frequency.setValueAtTime(150, t);
+                        g.gain.setValueAtTime(0.1, t); g.gain.linearRampToValueAtTime(0, t+0.3);
+                        o.start(); o.stop(t+0.3);
+                    } else if (type === 'spawn') {
+                        o.type='triangle'; o.frequency.setValueAtTime(100, t); o.frequency.exponentialRampToValueAtTime(30, t+0.5);
+                        g.gain.setValueAtTime(0.2, t); g.gain.linearRampToValueAtTime(0, t+1.0);
+                        o.start(); o.stop(t+1.0);
+                    } else if (type === 'scream') {
+                        o.type='sawtooth'; o.frequency.setValueAtTime(200, t); o.frequency.linearRampToValueAtTime(800, t+0.5);
+                        g.gain.setValueAtTime(0.4, t); g.gain.linearRampToValueAtTime(0, t+1.5);
+                        o.start(); o.stop(t+1.5);
+                    } else if (type === 'win') {
+                        o.type='sine'; o.frequency.setValueAtTime(440, t);
+                        g.gain.setValueAtTime(0.2, t); g.gain.linearRampToValueAtTime(0, t+2.0);
+                        o.start(); o.stop(t+2.0);
+                    }
+                } catch(e) {}
+            },
+            startAmbience: function() {
+                if(this.ambienceNode || this.muted || !this.ctx) return;
+                try {
+                    const o = this.ctx.createOscillator(); const g = this.ctx.createGain();
+                    o.type='sine'; o.frequency.value=40; g.gain.value=0.03;
+                    o.connect(g); g.connect(this.ctx.destination);
+                    o.start(); this.ambienceNode = o;
+                } catch(e) {}
+            }
+        };
+
+        // --- GAME LOGIC ---
+        const ROOMS = ["LIVING ROOM", "KITCHEN", "BEDROOM", "BATHROOM", "GARAGE", "ATTIC"];
+        
+        // Detailed Objects (Final)
+        const BASE_OBJECTS = {
+            0: [ // Living
+                { type:'room_bg', color:'#151515' },
+                { id:'rug', type:'rect', x:180, y:370, w:280, h:30, color:'#322' },
+                { id:'sofa', type:'rect', x:180, y:280, w:280, h:100, color:'#522' },
+                { id:'cushion1', type:'rect', x:200, y:290, w:50, h:50, color:'#733' },
+                { id:'cushion2', type:'rect', x:390, y:290, w:50, h:50, color:'#733' },
+                { id:'tv_stand', type:'rect', x:50, y:220, w:120, h:150, color:'#111', b:'#333' },
+                { id:'tv', type:'rect', x:60, y:230, w:100, h:80, color:'#000' },
+                { id:'lamp', type:'circ', x:520, y:250, r:25, color:'#ff9' },
+                { id:'win', type:'rect', x:250, y:50, w:140, h:100, color:'#224', b:'#446' },
+                { id:'pic', type:'rect', x:420, y:80, w:60, h:80, color:'#332', b:'#443' }
+            ],
+            1: [ // Kitchen
+                { type:'room_bg', color:'#222'},
+                { id:'fridge', type:'rect', x:450, y:120, w:110, h:230, color:'#ddd' },
+                { id:'handle', type:'rect', x:460, y:200, w:10, h:40, color:'#aaa' },
+                { id:'table', type:'rect', x:220, y:320, w:180, h:80, color:'#654' },
+                { id:'cab', type:'rect', x:100, y:50, w:300, h:80, color:'#432' },
+                { id:'oven', type:'rect', x:100, y:280, w:100, h:100, color:'#111' },
+                { id:'hood', type:'rect', x:100, y:150, w:100, h:40, color:'#555' },
+                { id:'chair', type:'rect', x:170, y:340, w:40, h:60, color:'#321' }
+            ],
+            2: [ // Bedroom
+                { type:'room_bg', color:'#151520'},
+                { id:'bed', type:'rect', x:150, y:280, w:240, h:100, color:'#336' },
+                { id:'pillow', type:'rect', x:170, y:290, w:60, h:30, color:'#fff' },
+                { id:'ward', type:'rect', x:480, y:150, w:100, h:230, color:'#543' },
+                { id:'win', type:'rect', x:280, y:50, w:80, h:120, color:'#113' },
+                { id:'night', type:'rect', x:110, y:300, w:40, h:50, color:'#432' },
+                { id:'lamp2', type:'circ', x:130, y:290, r:10, color:'#ff9' }
+            ],
+            3: [ // Bath
+                { type:'room_bg', color:'#203030'},
+                { id:'bath', type:'rect', x:20, y:280, w:180, h:100, color:'#eee' },
+                { id:'leg', type:'rect', x:30, y:370, w:10, h:10, color:'#ccc' },
+                { id:'sink', type:'rect', x:230, y:220, w:120, h:150, color:'#ddd' },
+                { id:'mirror', type:'rect', x:240, y:60, w:100, h:100, color:'#aaf' },
+                { id:'toilet', type:'rect', x:480, y:250, w:70, h:130, color:'#fff' },
+                { id:'lid', type:'rect', x:480, y:250, w:70, h:10, color:'#ccc' }
+            ],
+            4: [ // Garage
+                { type:'room_bg', color:'#111'},
+                { id:'car', type:'car', x:150, y:250, w:300, h:120, color:'#334' },
+                { id:'shelf', type:'rect', x:500, y:150, w:100, h:200, color:'#444' },
+                { id:'box1', type:'rect', x:520, y:300, w:40, h:30, color:'#864' },
+                { id:'tire1', type:'circ', x:100, y:350, r:25, color:'#222' }
+            ],
+            5: [ // Attic
+                { type:'room_bg', color:'#1a1005'},
+                { id:'win_small', type:'rect', x:280, y:50, w:80, h:80, color:'#223', b:'#334' },
+                { id:'old_chair', type:'rect', x:200, y:280, w:60, h:100, color:'#321' },
+                { id:'manne', type:'rect', x:450, y:200, w:40, h:150, color:'#ccc' },
+                { id:'box_stack', type:'rect', x:100, y:300, w:80, h:80, color:'#864' },
+                { id:'web', type:'line', x:500, y:50, w:100, h:100, color:'#555' }
+            ]
+        };
+
+        const Game = {
+            canvas: document.getElementById('gameCanvas'),
+            ctx: document.getElementById('gameCanvas').getContext('2d'),
+            width: 640, height: 480,
+            state: 'MENU',
+            currentCam: 0,
+            roomState: [],
+            activeAnomalies: [],
+            activeCount: 0,
+            time: 0,
+            timerInterval: null,
+
+            init: function() {
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+                this.resetRooms();
+                requestAnimationFrame(() => this.drawLoop());
+            },
+
+            resize: function() {
+                this.canvas.width = this.width;
+                this.canvas.height = this.height;
+            },
+
+            resetRooms: function() {
+                this.roomState = [];
+                for(let i=0; i<6; i++) {
+                    this.roomState.push(JSON.parse(JSON.stringify(BASE_OBJECTS[i])));
+                }
+            },
+
+            start: function() {
+                AudioSys.init();
+                AudioSys.startAmbience();
+                AudioSys.play('click');
+                
+                document.getElementById('menu-screen').style.display = 'none';
+                document.getElementById('game-over-screen').style.display = 'none';
+                document.getElementById('win-screen').style.display = 'none';
+                
+                this.state = 'PLAY';
+                this.time = 0;
+                this.activeAnomalies = [];
+                this.activeCount = 0;
+                this.resetRooms();
+                this.currentCam = 0;
+                this.updateUI();
+
+                if(this.timerInterval) clearInterval(this.timerInterval);
+                this.timerInterval = setInterval(() => this.tick(), 1000);
+            },
+
+            switchCam: function(id) {
+                if(this.state !== 'PLAY') return;
+                this.currentCam = id;
+                AudioSys.play('static');
+                this.updateUI();
+                
+                this.ctx.fillStyle = '#fff';
+                this.ctx.fillRect(0,0,this.width,this.height);
+            },
+
+            nextCam: function() {
+                let next = this.currentCam + 1;
+                if(next >= ROOMS.length) next = 0;
+                this.switchCam(next);
+            },
+
+            prevCam: function() {
+                let prev = this.currentCam - 1;
+                if(prev < 0) prev = ROOMS.length - 1;
+                this.switchCam(prev);
+            },
+
+            updateUI: function() {
+                document.getElementById('curr-cam-name').innerText = ROOMS[this.currentCam];
+                document.querySelectorAll('.cam-btn').forEach((b, i) => {
+                    b.classList.toggle('active', i === this.currentCam);
+                });
+            },
+
+            tick: function() {
+                if(this.state !== 'PLAY') return;
+                
+                this.time++;
+                let hour = Math.floor(this.time / 20); 
+                document.getElementById('time-display').innerText = `0${hour}:00 AM`;
+
+                if(hour >= 6) {
+                    this.win();
+                    return;
+                }
+
+                if(Math.random() < 0.25 && this.activeCount < 5) {
+                    this.spawnAnomaly();
+                }
+                
+                const el = document.getElementById('anomaly-count');
+                el.innerText = this.activeCount;
+                el.className = this.activeCount >= 4 ? 'danger' : '';
+
+                if(this.activeCount >= 5) {
+                    this.gameOver();
+                }
+            },
+
+            spawnAnomaly: function() {
+                const rId = Math.floor(Math.random() * 6);
+                const types = ['Displacement', 'Extra', 'Missing', 'Intruder', 'Door'];
+                const type = types[Math.floor(Math.random() * types.length)];
+                
+                if(this.activeAnomalies.some(a => a.roomId === rId && a.type === type)) return;
+
+                const roomObjs = this.roomState[rId];
+                let anomaly = { roomId: rId, type: type, objId: null };
+                let success = false;
+
+                if (type === 'Intruder') {
+                    roomObjs.push({ id:'ghost', type:'ghost', x:100+Math.random()*400, y:200, w:50, h:120, color:'#000' });
+                    anomaly.objId = 'ghost'; success = true;
+                } else if (type === 'Extra') {
+                    roomObjs.push({ id:'extra', type:'rect', x:200+Math.random()*200, y:300, w:40, h:40, color:'#fff' });
+                    anomaly.objId = 'extra'; success = true;
+                } else if (type === 'Displacement') {
+                    const target = roomObjs.find(o => o.type !== 'room_bg' && o.type !== 'line');
+                    if(target) { target.x += 60; anomaly.objId = target.id; success = true; }
+                } else if (type === 'Missing') {
+                    const idx = roomObjs.findIndex(o => o.type !== 'room_bg' && o.type !== 'line');
+                    if(idx !== -1) { anomaly.objId = roomObjs[idx].id; roomObjs.splice(idx, 1); success = true; }
+                } else if (type === 'Door') {
+                     const target = roomObjs.find(o => ['ward','fridge','win','bath','cab'].includes(o.id));
+                     if(target) { target.color = '#a00'; anomaly.objId = target.id; success = true; }
+                }
+
+                if(success) {
+                    this.activeAnomalies.push(anomaly);
+                    this.activeCount++;
+                    AudioSys.play('spawn');
+                }
+            },
+
+            report: function(type) {
+                if(this.state !== 'PLAY') return;
+                AudioSys.play('click');
+                
+                const idx = this.activeAnomalies.findIndex(a => a.roomId === this.currentCam && a.type === type);
+                const flash = document.getElementById('msg-flash');
+                flash.style.opacity = 1;
+
+                if(idx !== -1) {
+                    flash.innerText = "FIXED"; flash.style.color = "#0f0";
+                    AudioSys.play('success');
+                    const anom = this.activeAnomalies[idx];
+                    this.roomState[anom.roomId] = JSON.parse(JSON.stringify(BASE_OBJECTS[anom.roomId]));
+                    this.activeAnomalies.splice(idx, 1);
+                    for(let i=this.activeAnomalies.length-1; i>=0; i--) {
+                        if(this.activeAnomalies[i].roomId === anom.roomId) {
+                            this.activeAnomalies.splice(i,1);
+                            this.activeCount--;
+                        }
+                    }
+                } else {
+                    flash.innerText = "NO ANOMALY"; flash.style.color = "#f00";
+                    AudioSys.play('error');
+                }
+                setTimeout(() => flash.style.opacity = 0, 1000);
+            },
+
+            gameOver: function() {
+                this.state = 'OVER'; clearInterval(this.timerInterval);
+                document.getElementById('game-over-screen').style.display = 'flex';
+                AudioSys.play('scream');
+            },
+            win: function() {
+                this.state = 'WIN'; clearInterval(this.timerInterval);
+                document.getElementById('win-screen').style.display = 'flex';
+                AudioSys.play('win');
+            },
+
+            drawLoop: function() {
+                this.draw();
+                if(this.state === 'PLAY' || this.state === 'MENU') requestAnimationFrame(() => this.drawLoop());
+            },
+
+            draw: function() {
+                // BG
+                this.ctx.fillStyle = '#050505';
+                this.ctx.fillRect(0, 0, this.width, this.height);
+
+                if(this.state === 'PLAY' || this.state === 'MENU') {
+                    const room = this.roomState[this.currentCam] || BASE_OBJECTS[0];
+                    
+                    room.forEach(o => {
+                        this.ctx.fillStyle = o.color;
+                        if(o.type === 'room_bg') {
+                            this.ctx.fillRect(50, 50, this.width-100, 300); // Wall
+                            this.ctx.fillStyle='#222'; this.ctx.fillRect(50, 350, this.width-100, 80); // Floor
+                            // Lines
+                            this.ctx.strokeStyle='#000'; this.ctx.lineWidth=2;
+                            this.ctx.beginPath(); this.ctx.moveTo(50,50); this.ctx.lineTo(0,0); this.ctx.stroke();
+                            this.ctx.beginPath(); this.ctx.moveTo(590,50); this.ctx.lineTo(640,0); this.ctx.stroke();
+                            this.ctx.beginPath(); this.ctx.moveTo(50,350); this.ctx.lineTo(0,480); this.ctx.stroke();
+                            this.ctx.beginPath(); this.ctx.moveTo(590,350); this.ctx.lineTo(640,480); this.ctx.stroke();
+                        } else if(o.type === 'rect') {
+                            this.ctx.fillRect(o.x, o.y, o.w, o.h);
+                            if(o.b) { this.ctx.strokeStyle=o.b; this.ctx.strokeRect(o.x,o.y,o.w,o.h); }
+                            this.ctx.fillStyle='rgba(0,0,0,0.3)'; this.ctx.fillRect(o.x+5, o.y+o.h-5, o.w, 5);
+                        } else if(o.type === 'circ') {
+                            this.ctx.beginPath(); this.ctx.arc(o.x, o.y, o.r, 0, Math.PI*2); this.ctx.fill();
+                        } else if(o.type === 'ghost') {
+                            this.ctx.fillStyle='#000';
+                            this.ctx.beginPath(); this.ctx.arc(o.x, o.y, 25, 0, Math.PI*2); this.ctx.fill();
+                            this.ctx.fillRect(o.x-15, o.y+20, 30, 90);
+                            this.ctx.fillStyle='#f00';
+                            this.ctx.beginPath(); this.ctx.arc(o.x-8, o.y, 3, 0, Math.PI*2); this.ctx.fill();
+                            this.ctx.beginPath(); this.ctx.arc(o.x+8, o.y, 3, 0, Math.PI*2); this.ctx.fill();
+                        } else if(o.type === 'car') {
+                            this.ctx.fillStyle = o.color;
+                            this.ctx.beginPath(); this.ctx.moveTo(o.x, o.y+40); this.ctx.lineTo(o.x+50, o.y); this.ctx.lineTo(o.x+200, o.y); this.ctx.lineTo(o.x+250, o.y+40); this.ctx.lineTo(o.x+250, o.y+80); this.ctx.lineTo(o.x, o.y+80); this.ctx.fill();
+                            this.ctx.fillStyle = '#111'; this.ctx.beginPath(); this.ctx.arc(o.x+60, o.y+80, 20, 0, Math.PI*2); this.ctx.fill();
+                            this.ctx.beginPath(); this.ctx.arc(o.x+200, o.y+80, 20, 0, Math.PI*2); this.ctx.fill();
+                        } else if(o.type === 'line') {
+                            this.ctx.strokeStyle = o.color; this.ctx.lineWidth = 1;
+                            this.ctx.beginPath(); this.ctx.moveTo(o.x, o.y); this.ctx.lineTo(o.x+o.w, o.y+o.h); this.ctx.stroke();
+                            this.ctx.beginPath(); this.ctx.moveTo(o.x+o.w, o.y); this.ctx.lineTo(o.x, o.y+o.h); this.ctx.stroke();
+                        }
+                    });
+
+                    // Static Noise
+                    for(let i=0;i<200;i++) {
+                        this.ctx.fillStyle = `rgba(255,255,255,${Math.random()*0.1})`;
+                        this.ctx.fillRect(Math.random()*this.width, Math.random()*this.height, 2, 2);
+                    }
+                }
+            }
+        };
+
+        // Init
+        Game.init();
+
+    </script>
+</body>
+</html>
